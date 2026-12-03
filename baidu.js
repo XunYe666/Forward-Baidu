@@ -2,39 +2,13 @@
 var WidgetMetadata = {
   "id": "forward.zhizhen.baidu",
   "title": "百度网盘 · 全盘",
-  "version": "1.2.2",
+  "version": "1.2.1",
   "requiredVersion": "0.0.1",
-  "description": "仅搜索全盘的百度网盘分享；极速模式优先主片名，保留原百度播放解析。支持在设置中选择全盘站点。",
+  "description": "仅搜索全盘的百度网盘分享；极速模式优先主片名，保留原百度播放解析。",
   "author": "TG@Hollowwill",
   "site": "https://t.me/Hollowwill_Q",
   "detailCacheDuration": 120,
   "globalParams": [
-    {
-      "name": "qp_site",
-      "title": "全盘站点",
-      "type": "enumeration",
-      "value": "quanpan",
-      "enumOptions": [
-        {
-          "title": "全盘默认 quanpan.xyz",
-          "value": "quanpan"
-        },
-        {
-          "title": "木偶当前域名 333.333291.xyz",
-          "value": "mupou"
-        },
-        {
-          "title": "自定义站点",
-          "value": "custom"
-        }
-      ]
-    },
-    {
-      "name": "qp_custom_site",
-      "title": "自定义站点地址（选自定义时填）",
-      "type": "input",
-      "value": ""
-    },
     {
       "name": "search_strategy",
       "title": "全盘搜索策略",
@@ -119,13 +93,6 @@ var WidgetMetadata = {
       "type": "stream",
       "cacheDuration": 120,
       "params": []
-    },
-    {
-      "id": "pan-domain-status",
-      "title": "木偶 · 当前域名",
-      "description": "https://333.333291.xyz\n来源：域名监测站；地址缓存1小时，支持设置中手动指定。",
-      "link": "https://333.333291.xyz",
-      "type": "url"
     }
   ],
   "search": {
@@ -355,7 +322,7 @@ function zzCompactSizeText(text) {
 
 function zzExtractEpisodeRaw(text) {
   var s = String(text || "");
-  if (s.indexOf("/.forward/item/") >= 0 || s.indexOf("quanpan:https://pan.baidu.com/") === 0) return 0;
+  if (s.indexOf(QP_LINK_PREFIX) === 0 || s.indexOf("quanpan:https://pan.baidu.com/") === 0) return 0;
   var m = s.match(/第\s*(\d{1,4})\s*[集话期]/);
   if (m) return zzValidEpisodeNumber(m[1]);
   m = s.match(/\bS\d{1,2}E(\d{1,4})\b/i);
@@ -2390,7 +2357,6 @@ function resourceCacheKey(params, panType) {
     params.episodeName || "",
     zzWantedEpisode(params) || params.episode || "",
     qpFast(params),
-    qpHost(params),
     params.link || "",
     params.season || "",
     params.baidu_max_files || ZZ_BUILTIN_BAIDU_MAX_FILES,
@@ -2708,27 +2674,7 @@ function qpOption(params, key, fallback) {
   return v == null || v === "" ? fallback : v;
 }
 
-function qpNormalizeHost(raw) {
-  var s = zzText(raw);
-  if (!s) return "";
-  if (!/^https?:\/\//i.test(s)) s = "https://" + s;
-  try {
-    var u = new URL(s);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
-    if (u.hostname !== "localhost" && u.hostname.indexOf(".") < 0) return "";
-    return u.origin;
-  } catch (_) {
-    return "";
-  }
-}
-
-function qpHost(params) {
-  var site = zzText(qpOption(params, "qp_site", "quanpan")).toLowerCase();
-  if (!site || site === "quanpan" || site === "default") return QP_HOST;
-  if (site === "mupou" || site === "333" || site.indexOf("333291") >= 0) return "https://333.333291.xyz";
-  if (site === "custom") return qpNormalizeHost(qpOption(params, "qp_custom_site", "")) || QP_HOST;
-  return qpNormalizeHost(site) || QP_HOST;
-}
+function qpHost() { return QP_HOST; }
 
 function qpFast(params) { return qpOption(params, "search_strategy", "fast") !== "full"; }
 
@@ -2788,7 +2734,7 @@ async function qpRequest(path, data, params) {
     var token = await qpToken(params, attempt === 1);
     try {
       var headers = qpHeaders(params, token);
-      var url = qpHost(params) + path;
+      var url = QP_HOST + path;
       var options = { headers: headers, timeout: qpFast(params) || params._zzResourceRetry ? 8000 : 20000 };
       if (data == null) return qpDecodeBody(await Widget.http.get(url, options));
       headers["Content-Type"] = "application/json";
@@ -2827,18 +2773,15 @@ function qpItem(record, keyword, params) {
   if (!share) return null;
   var title = zzText(record.note || record.title || keyword || "百度网盘资源");
   var payload = { v: 1, title: title, shareUrl: share, keyword: keyword, source: qpHost(params) };
-  var link = qpHost(params) + "/.forward/item/" + encodeURIComponent(JSON.stringify(payload));
+  var link = QP_LINK_PREFIX + encodeURIComponent(JSON.stringify(payload));
   return { id: "quanpan:" + qpShareKey(share), type: "url", mediaType: "movie", title: title,
     subtitle: "全盘搜索 · 百度网盘", description: title + "\n来源：全盘搜索（百度网盘）", link: link };
 }
 
 function qpRoute(link) {
-  var s = String(link || "");
-  var marker = "/.forward/item/";
-  var idx = s.indexOf(marker);
-  if (idx < 0) return null;
+  if (String(link || "").indexOf(QP_LINK_PREFIX) !== 0) return null;
   var data;
-  try { data = JSON.parse(decodeURIComponent(s.slice(idx + marker.length))); }
+  try { data = JSON.parse(decodeURIComponent(String(link).slice(QP_LINK_PREFIX.length))); }
   catch (_) { throw new Error("全盘资源链接损坏，请重新搜索"); }
   if (!data || !qpShareUrl(data.shareUrl, "")) throw new Error("全盘资源不是有效的百度网盘分享");
   return data;
