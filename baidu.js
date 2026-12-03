@@ -93,6 +93,13 @@ var WidgetMetadata = {
       "type": "stream",
       "cacheDuration": 120,
       "params": []
+    },
+    {
+      "id": "pan-domain-status",
+      "title": "木偶 · 当前域名",
+      "description": "https://333.333291.xyz\n来源：域名监测站；地址缓存1小时，支持设置中手动指定。",
+      "link": "https://333.333291.xyz",
+      "type": "url"
     }
   ],
   "search": {
